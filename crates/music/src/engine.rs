@@ -42,9 +42,11 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// How many frames the decoder hands over at a time. Small enough that a skip is heard at once,
 /// large enough that the queue is not rebuilt for every few samples.
 const CHUNK: usize = 4096;
-/// How many times in a row a track whose download keeps breaking is opened again where it
-/// stopped, before it is let end and the next one plays.
+/// How many times in a row a track whose download keeps breaking without getting any further is
+/// opened again where it stopped, before it is let end and the next one plays.
 const MENDS: u32 = 3;
+/// How much further a track has to get before a new break counts as a fresh one.
+const HEADWAY: Duration = Duration::from_secs(15);
 /// The level normalisation brings every track to, in LUFS. Spotify and YouTube both play at
 /// about this level, so a track sounds as loud here whichever service it came from.
 const TARGET_LUFS: f32 = -14.0;
@@ -586,8 +588,9 @@ async fn engine_loop<F: Fetch>(
     // the wait on the current track's download, so the state hears when all of it is in
     let mut watching: Option<tokio::task::AbortHandle> = None;
     let (downloads, mut downloaded) = unbounded_channel::<String>();
-    // how often in a row the current track's download has broken and been opened again
-    let mut mended: (Option<String>, u32) = (None, 0);
+    // the track whose download last broke, where, and how many times in a row it broke without
+    // getting any further
+    let mut mended: (Option<String>, Duration, u32) = (None, Duration::ZERO, 0);
 
     loop {
         tokio::select! {
@@ -816,11 +819,16 @@ async fn engine_loop<F: Fetch>(
                 if let Some(at) = join.broke
                     && current.as_deref() == Some(join.ended.as_str())
                 {
-                    if mended.0.as_deref() != Some(join.ended.as_str()) {
-                        mended = (Some(join.ended.clone()), 0);
+                    // A break after the track got well past the last one is a fresh one: a
+                    // connection that only lasts a minute still plays the whole song a minute at a
+                    // time. Only breaks that make no headway count against it.
+                    let headway = at.saturating_sub(mended.1) >= HEADWAY;
+                    if mended.0.as_deref() != Some(join.ended.as_str()) || headway {
+                        mended = (Some(join.ended.clone()), at, 0);
                     }
-                    mended.1 += 1;
-                    match mended.1 <= MENDS {
+                    mended.1 = at;
+                    mended.2 += 1;
+                    match mended.2 <= MENDS {
                         // the connection dropped mid-track: start it again where it stopped
                         true => {
                             log::warn!("playback: {} broke at {at:?}, opening it again", join.ended);
