@@ -42,6 +42,9 @@ const PROGRESS_EVERY: Duration = Duration::from_millis(250);
 /// How many frames the decoder hands over at a time. Small enough that a skip is heard at once,
 /// large enough that the queue is not rebuilt for every few samples.
 const CHUNK: usize = 4096;
+/// How many times in a row a track whose download keeps breaking is opened again where it
+/// stopped, before it is let end and the next one plays.
+const MENDS: u32 = 3;
 /// The level normalisation brings every track to, in LUFS. Spotify and YouTube both play at
 /// about this level, so a track sounds as loud here whichever service it came from.
 const TARGET_LUFS: f32 = -14.0;
@@ -172,6 +175,14 @@ pub trait Fetch: Send + Sync + 'static {
     /// this one. The default answers at once, which suits a track that is already on disk.
     async fn downloaded(&self, _loaded: &Self::Loaded) {}
 
+    /// Whether the decoder ran out because the download broke rather than because the track
+    /// ended: its connection failed, or it stopped arriving before the last byte. The engine then
+    /// opens the track again where it stopped instead of moving on to the next one. The default
+    /// says no, which suits a track that is already on disk.
+    fn broken(&self, _loaded: &Self::Loaded) -> bool {
+        false
+    }
+
     /// How much of the track has arrived, from 0 to 1, when the fetch can tell. A download shows
     /// it as it goes.
     fn progress(&self, _loaded: &Self::Loaded) -> Option<f32> {
@@ -217,7 +228,19 @@ pub fn start<F: Fetch>(
     let offline = fetch.plays_offline();
     let spawned = std::thread::Builder::new()
         .name(format!("{name}-playback"))
-        .spawn(move || run(Arc::new(fetch), config, command_rx, events, engine_spectrum));
+        .spawn({
+            let retry = commands.clone();
+            move || {
+                run(
+                    Arc::new(fetch),
+                    config,
+                    command_rx,
+                    retry,
+                    events,
+                    engine_spectrum,
+                )
+            }
+        });
     if let Err(error) = spawned {
         log::error!("playback: cannot spawn the {name} engine thread: {error}");
     }
@@ -452,6 +475,9 @@ struct Fetched<F: Fetch> {
 struct Joined {
     ended: String,
     next: Option<String>,
+    /// Where the ended track was when its download broke, if that is why it ran out. Nothing
+    /// follows it then, and the engine opens it again from there.
+    broke: Option<Duration>,
 }
 
 /// Moves `current` on to what the audio thread is decoding, as long as the track it reports
@@ -466,6 +492,7 @@ fn run<F: Fetch>(
     fetch: Arc<F>,
     config: PlaybackConfig,
     commands: UnboundedReceiver<Command>,
+    retry: UnboundedSender<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
 ) {
@@ -479,13 +506,16 @@ fn run<F: Fetch>(
             return;
         }
     };
-    runtime.block_on(engine_loop(fetch, config, commands, events, spectrum));
+    runtime.block_on(engine_loop(
+        fetch, config, commands, retry, events, spectrum,
+    ));
 }
 
 async fn engine_loop<F: Fetch>(
     fetch: Arc<F>,
     config: PlaybackConfig,
     mut commands: UnboundedReceiver<Command>,
+    retry: UnboundedSender<Command>,
     events: UnboundedSender<PlaybackEvent>,
     spectrum: Spectrum,
 ) {
@@ -556,6 +586,8 @@ async fn engine_loop<F: Fetch>(
     // the wait on the current track's download, so the state hears when all of it is in
     let mut watching: Option<tokio::task::AbortHandle> = None;
     let (downloads, mut downloaded) = unbounded_channel::<String>();
+    // how often in a row the current track's download has broken and been opened again
+    let mut mended: (Option<String>, u32) = (None, 0);
 
     loop {
         tokio::select! {
@@ -781,6 +813,33 @@ async fn engine_loop<F: Fetch>(
                     }
                     break;
                 };
+                if let Some(at) = join.broke
+                    && current.as_deref() == Some(join.ended.as_str())
+                {
+                    if mended.0.as_deref() != Some(join.ended.as_str()) {
+                        mended = (Some(join.ended.clone()), 0);
+                    }
+                    mended.1 += 1;
+                    match mended.1 <= MENDS {
+                        // the connection dropped mid-track: start it again where it stopped
+                        true => {
+                            log::warn!("playback: {} broke at {at:?}, opening it again", join.ended);
+                            retry
+                                .send(Command::Load {
+                                    id: join.ended,
+                                    at: Some(at),
+                                    play: wanted,
+                                    seamless: false,
+                                })
+                                .ok();
+                            continue;
+                        }
+                        // it keeps breaking: give up on it the way a finished track ends
+                        false => {
+                            events.send(PlaybackEvent::Ended { id: Some(join.ended.clone()) }).ok();
+                        }
+                    }
+                }
                 let before = current.clone();
                 settle(&mut current, join);
                 if current != before {
@@ -1085,6 +1144,9 @@ struct Join<F: Fetch> {
     ended: String,
     loaded: F::Loaded,
     next: Option<(String, Option<Duration>)>,
+    /// Whether the track ran out because its download broke, so it is opened again rather than
+    /// ended.
+    broke: bool,
     at: u64,
 }
 
@@ -1145,11 +1207,28 @@ fn audio_loop<F: Fetch>(
         if let Some(join) = &joining
             && cue.played() >= join.at
         {
-            let Join { ended, next, .. } = joining.take().unwrap_or_else(|| unreachable!());
+            let Join {
+                ended, next, broke, ..
+            } = joining.take().unwrap_or_else(|| unreachable!());
+            if broke {
+                // the engine opens it again from where the sound stopped
+                let at = heard.position(&cue).map_or(Duration::ZERO, |(_, at)| at);
+                heard.set(None);
+                playing = false;
+                joins
+                    .send(Joined {
+                        ended,
+                        next: None,
+                        broke: Some(at),
+                    })
+                    .ok();
+                continue;
+            }
             joins
                 .send(Joined {
                     ended: ended.clone(),
                     next: next.as_ref().map(|(id, _)| id.clone()),
+                    broke: None,
                 })
                 .ok();
             events.send(PlaybackEvent::Ended { id: Some(ended) }).ok();
@@ -1345,19 +1424,25 @@ fn audio_loop<F: Fetch>(
             else {
                 continue;
             };
-            let next = queued.take().and_then(|(id, loaded)| {
-                let duration = fetch.length(&loaded);
-                current = Playing::open(
-                    fetch.as_ref(),
-                    &id,
-                    loaded,
-                    Duration::ZERO,
-                    0,
-                    normalise,
-                    &events,
-                );
-                current.as_ref().map(|_| (id, duration))
-            });
+            // A track whose download broke is not followed by the next one: once what was
+            // decoded has been heard, the engine opens it again where it stopped.
+            let broke = fetch.broken(&loaded);
+            let next = (!broke)
+                .then(|| queued.take())
+                .flatten()
+                .and_then(|(id, loaded)| {
+                    let duration = fetch.length(&loaded);
+                    current = Playing::open(
+                        fetch.as_ref(),
+                        &id,
+                        loaded,
+                        Duration::ZERO,
+                        0,
+                        normalise,
+                        &events,
+                    );
+                    current.as_ref().map(|_| (id, duration))
+                });
             // A track that follows is written straight in behind this one, so the resampler
             // carries on across the join, as one signal at the same format or a new span at
             // another, and says where it lands. With nothing to follow, what it holds is let out
@@ -1377,6 +1462,7 @@ fn audio_loop<F: Fetch>(
                 ended,
                 loaded,
                 next,
+                broke,
                 at,
             });
             continue;
@@ -1557,6 +1643,7 @@ mod tests {
             Joined {
                 ended: "one".to_owned(),
                 next: Some("two".to_owned()),
+                broke: None,
             },
         );
         assert_eq!(current.as_deref(), Some("two"));
@@ -1571,6 +1658,7 @@ mod tests {
             Joined {
                 ended: "one".to_owned(),
                 next: Some("two".to_owned()),
+                broke: None,
             },
         );
         assert_eq!(current.as_deref(), Some("three"));
@@ -1584,6 +1672,7 @@ mod tests {
             Joined {
                 ended: "one".to_owned(),
                 next: None,
+                broke: None,
             },
         );
         assert_eq!(current, None);

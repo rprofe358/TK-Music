@@ -487,6 +487,21 @@ impl<B: Body> Stream<B> {
         self.shared.state.lock().ok()?.failed.clone()
     }
 
+    /// Whether the download broke: its connection failed, or it has not finished arriving. A
+    /// decoder that ran out on a broken download stopped short of the end of the track.
+    pub fn broken(&self) -> bool {
+        self.shared
+            .state
+            .lock()
+            .map(|state| {
+                let short = state
+                    .total
+                    .is_none_or(|total| (state.spool.len() as u64) < total);
+                state.failed.is_some() || (!state.complete && short)
+            })
+            .unwrap_or(false)
+    }
+
     pub fn downgrade(&self) -> WeakStream<B> {
         WeakStream {
             shared: Arc::downgrade(&self.shared),

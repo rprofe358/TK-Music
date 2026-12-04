@@ -148,6 +148,10 @@ impl Fetch for Apple {
         loaded.media.finished().await;
     }
 
+    fn broken(&self, loaded: &Loaded) -> bool {
+        loaded.media.broken()
+    }
+
     fn progress(&self, loaded: &Loaded) -> Option<f32> {
         loaded.media.progress()
     }

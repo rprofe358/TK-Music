@@ -179,6 +179,10 @@ impl Fetch for YouTube {
         loaded.stream.finished().await;
     }
 
+    fn broken(&self, loaded: &Loaded) -> bool {
+        loaded.stream.broken()
+    }
+
     fn progress(&self, loaded: &Loaded) -> Option<f32> {
         let total = loaded.stream.total().filter(|total| *total > 0)?;
         Some(loaded.stream.arrived() as f32 / total as f32)

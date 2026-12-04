@@ -1027,6 +1027,10 @@ impl Fetch for Tidal {
         loaded.stream.finished().await;
     }
 
+    fn broken(&self, loaded: &Loaded) -> bool {
+        loaded.stream.broken()
+    }
+
     /// A file reports bytes against its length. A segmented track has no length until its last
     /// segment is in, since the manifest gives no sizes, so it reports segments against their
     /// count until then.

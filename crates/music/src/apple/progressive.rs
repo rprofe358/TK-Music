@@ -406,6 +406,12 @@ impl Body for Cenc {
 pub struct Media(Stream<Cenc>);
 
 impl Media {
+    /// Whether the download broke. Only a failed connection counts: the end of the file is
+    /// served before it arrives (see `tail`), so a decoder can finish ahead of the download.
+    pub(crate) fn broken(&self) -> bool {
+        self.0.failed().is_some()
+    }
+
     /// Starts pulling the encrypted file from `source`, which is `total` bytes long when that is
     /// known. Nothing can be decrypted until [`license`](Self::license) supplies the keys, so
     /// the license exchange can run while the body is arriving.

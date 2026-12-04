@@ -12,6 +12,10 @@ cambios de Sonora están en [CHANGELOG-SONORA.md](CHANGELOG-SONORA.md).
 
 ## [Sin publicar]
 
+### Arreglos
+
+- Una canción ya no salta sola a la siguiente cuando se corta la conexión a mitad (pasaba sobre todo en Android, al minuto y algo): vuelve a cargar desde donde iba y sigue sonando.
+
 ## [1.0.26] — 2026-11-19
 
 ### Nuevo
