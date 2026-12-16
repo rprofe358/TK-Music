@@ -14,6 +14,7 @@ cambios de Sonora están en [CHANGELOG-SONORA.md](CHANGELOG-SONORA.md).
 
 ### Arreglos
 
+- Android: con llamadas normales, llamadas y videollamadas de WhatsApp, audios y notas de voz, la música se pausa y vuelve a sonar sola al terminar (antes, tras una llamada normal se quedaba en pausa). Durante una llamada, los botones del carro o de los audífonos ya no tocan la música, para no estorbar al contestar o colgar.
 - Una canción ya no salta sola a la siguiente cuando se corta la conexión a mitad (pasaba sobre todo en Android, al minuto y algo): vuelve a cargar desde donde iba y sigue sonando.
 
 ## [1.0.26] — 2026-11-19

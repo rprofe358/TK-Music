@@ -15,7 +15,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.view.KeyEvent
 import android.support.v4.media.MediaBrowserCompat
 import android.support.v4.media.session.MediaSessionCompat.QueueItem
 import android.support.v4.media.MediaMetadataCompat
@@ -50,12 +53,39 @@ class PlaybackService : MediaBrowserServiceCompat() {
     private var focus: AudioFocusRequest? = null
     private var foreground = false
     private var resumeAfterFocus = false
+    /**
+     * La música se pausó por una llamada (normal, de WhatsApp o una videollamada) y vuelve a sonar
+     * cuando termine. Algunos teléfonos le quitan el audio a la música del todo al contestar una
+     * llamada normal, sin avisar cuando termina, así que se mira el estado del teléfono.
+     */
+    private var resumeAfterCall = false
+    private val main = Handler(Looper.getMainLooper())
+    /** Cuántas veces seguidas se vio el teléfono libre, para no volver a sonar en medio de la llamada. */
+    private var quietChecks = 0
+    private val callWatch = object : Runnable {
+        override fun run() {
+            if (!resumeAfterCall) return
+            if (inCall()) {
+                quietChecks = 0
+            } else if (++quietChecks >= QUIET_CHECKS) {
+                resumeAfterCall = false
+                quietChecks = 0
+                requestFocus()
+                Store.engine.play()
+                return
+            }
+            main.postDelayed(this, CALL_POLL_MS)
+        }
+    }
     private var artworkUrl: String? = null
     private var artwork: Bitmap? = null
 
     private val noisy = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) Store.engine.pause()
+            if (intent.action != AudioManager.ACTION_AUDIO_BECOMING_NOISY) return
+            // En el carro, una llamada pasa el Bluetooth de música a llamada y Android lo avisa
+            // como si se hubiera desconectado: se pausa, pero vuelve al colgar.
+            if (inCall()) pauseForCall() else Store.engine.pause()
         }
     }
 
@@ -82,6 +112,13 @@ class PlaybackService : MediaBrowserServiceCompat() {
                     mediaId?.let { browser.play(it) }
                 }
                 override fun onPlayFromSearch(query: String?, extras: Bundle?) = browser.playSearch(query.orEmpty())
+
+                // Durante una llamada (o mientras timbra) los botones del carro o de los audífonos
+                // son para contestar y colgar, no para la música.
+                override fun onMediaButtonEvent(mediaButtonEvent: Intent?): Boolean {
+                    if (inCall() && isMediaKey(mediaButtonEvent)) return true
+                    return super.onMediaButtonEvent(mediaButtonEvent)
+                }
             })
             isActive = true
         }
@@ -98,7 +135,8 @@ class PlaybackService : MediaBrowserServiceCompat() {
             Store.shutdown()
             return START_NOT_STICKY
         }
-        MediaButtonReceiver.handleIntent(media, intent)
+        // un botón de música que llega con una llamada en curso no se toca (ver onMediaButtonEvent)
+        if (!(inCall() && isMediaKey(intent))) MediaButtonReceiver.handleIntent(media, intent)
         Store.state?.let { show(it, starting = true) } ?: showPlaceholder()
         return START_NOT_STICKY
     }
@@ -125,6 +163,7 @@ class PlaybackService : MediaBrowserServiceCompat() {
 
     override fun onDestroy() {
         instance = null
+        main.removeCallbacks(callWatch)
         unregisterReceiver(noisy)
         focus?.let { audioManager.abandonAudioFocusRequest(it) }
         media.isActive = false
@@ -142,16 +181,25 @@ class PlaybackService : MediaBrowserServiceCompat() {
                     .build(),
             )
             .setOnAudioFocusChangeListener { change ->
+                val playing = Store.state?.status == Status.PLAYING || Store.state?.status == Status.LOADING
                 when (change) {
                     AudioManager.AUDIOFOCUS_LOSS -> {
-                        resumeAfterFocus = false
-                        Store.engine.pause()
                         // otra app se quedó con el audio: se vuelve a pedir al reproducir
                         focus?.let { audioManager.abandonAudioFocusRequest(it) }
                         focus = null
+                        if (inCall()) {
+                            // una llamada normal en algunos teléfonos: vuelve al colgar
+                            if (playing || resumeAfterFocus) pauseForCall() else Store.engine.pause()
+                        } else {
+                            resumeAfterFocus = false
+                            Store.engine.pause()
+                        }
                     }
                     AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                        resumeAfterFocus = Store.state?.status == Status.PLAYING
+                        // Un audio de WhatsApp, una nota de voz que se graba, el timbre y luego la
+                        // llamada: cada uno quita el audio otra vez, ya con la música en pausa, así
+                        // que no se olvida que estaba sonando.
+                        resumeAfterFocus = resumeAfterFocus || playing
                         Store.engine.pause()
                     }
                     AudioManager.AUDIOFOCUS_GAIN -> {
@@ -163,6 +211,34 @@ class PlaybackService : MediaBrowserServiceCompat() {
             .build()
         focus = request
         audioManager.requestAudioFocus(request)
+    }
+
+    /** Si el teléfono está timbrando o en una llamada (normal, de WhatsApp o videollamada). */
+    private fun inCall(): Boolean = when (audioManager.mode) {
+        AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION -> true
+        else -> Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && audioManager.mode == AudioManager.MODE_CALL_SCREENING
+    }
+
+    /** Pausa la música por una llamada y la vuelve a poner cuando el teléfono quede libre. */
+    private fun pauseForCall() {
+        val playing = Store.state?.status == Status.PLAYING || Store.state?.status == Status.LOADING
+        if (!(playing || resumeAfterFocus || resumeAfterCall)) return
+        resumeAfterCall = true
+        resumeAfterFocus = false
+        Store.engine.pause()
+        quietChecks = 0
+        main.removeCallbacks(callWatch)
+        main.postDelayed(callWatch, CALL_POLL_MS)
+    }
+
+    private fun isMediaKey(intent: Intent?): Boolean {
+        if (intent?.action != Intent.ACTION_MEDIA_BUTTON) return false
+        val event = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+        } else {
+            @Suppress("DEPRECATION") intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+        }
+        return event != null
     }
 
     /** Android exige mostrar la notificación en cuanto arranca el servicio. */
@@ -196,6 +272,11 @@ class PlaybackService : MediaBrowserServiceCompat() {
         if (track.cover != artworkUrl) loadArtwork(track.cover)
         val playing = state.status == Status.PLAYING || state.status == Status.LOADING
         if (playing && !state.remote) requestFocus()
+        // la música volvió a sonar por otra vía (la persona le dio play): ya no hay nada que reanudar
+        if (playing && resumeAfterCall && !inCall()) {
+            resumeAfterCall = false
+            main.removeCallbacks(callWatch)
+        }
         showQueue(state)
 
         media.setMetadata(
@@ -300,6 +381,10 @@ class PlaybackService : MediaBrowserServiceCompat() {
         private const val CHANNEL = "playback"
         private const val ID = 1
         private const val ACTION_CLOSE = "org.sonora.mobile.CLOSE"
+        /** Cada cuánto se mira si la llamada terminó. */
+        private const val CALL_POLL_MS = 1000L
+        /** Cuántas veces seguidas tiene que verse libre el teléfono para volver a poner la música. */
+        private const val QUIET_CHECKS = 2
         var instance: PlaybackService? = null
             private set
 
