@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -8,7 +10,7 @@ plugins {
 // (nombre, color, ícono, logo y banner de TV), como una app aparte que no choca con TK-Music.
 // Sin TK_NEGOCIO sale TK-Music de siempre. Ver negocios/LEEME.md.
 val negocio: String? = System.getenv("TK_NEGOCIO")?.trim()?.takeIf { it.isNotEmpty() }
-val marca = java.util.Properties().apply {
+val marca = Properties().apply {
     if (negocio != null) {
         val file = rootProject.file("negocios/$negocio/negocio.properties")
         require(file.exists()) { "No existe negocios/$negocio/negocio.properties" }
