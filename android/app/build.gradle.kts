@@ -4,12 +4,33 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// La copia para un negocio: TK_NEGOCIO=<carpeta> arma la app con lo que hay en negocios/<carpeta>
+// (nombre, color, ícono, logo y banner de TV), como una app aparte que no choca con TK-Music.
+// Sin TK_NEGOCIO sale TK-Music de siempre. Ver negocios/LEEME.md.
+val negocio: String? = System.getenv("TK_NEGOCIO")?.trim()?.takeIf { it.isNotEmpty() }
+val marca = java.util.Properties().apply {
+    if (negocio != null) {
+        val file = rootProject.file("negocios/$negocio/negocio.properties")
+        require(file.exists()) { "No existe negocios/$negocio/negocio.properties" }
+        file.reader(Charsets.UTF_8).use { load(it) }
+    }
+}
+val marcaNombre: String = marca.getProperty("nombre")?.trim()?.takeIf { it.isNotEmpty() } ?: "TK-Music"
+// solo letras y números, para el identificador de la app (org.sonora.mobile.<id>)
+val marcaId: String? = negocio?.let { folder ->
+    (marca.getProperty("id") ?: folder).lowercase().filter { it in 'a'..'z' || it in '0'..'9' }
+        .ifEmpty { "negocio" }.let { if (it.first().isDigit()) "n$it" else it }
+}
+val marcaColor: String = marca.getProperty("color")?.trim()?.removePrefix("#")
+    ?.takeIf { it.length == 6 && it.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } }
+    ?.let { "0xFF${it.uppercase()}L" } ?: "0L"
+
 android {
     namespace = "org.sonora.mobile"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "org.sonora.mobile"
+        applicationId = if (marcaId != null) "org.sonora.mobile.$marcaId" else "org.sonora.mobile"
         minSdk = 26
         targetSdk = 35
         // 1000 + compilación: siempre mayor que las del repo anterior (llegaron a 28), para que
@@ -17,6 +38,16 @@ android {
         versionCode = 1000 + (System.getenv("GITHUB_RUN_NUMBER") ?: "0").toInt()
         // En una versión publicada (etiqueta v1.2.3) el nombre es el de la etiqueta.
         versionName = System.getenv("TK_VERSION") ?: "0.1.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+
+        resValue("string", "app_name", marcaNombre)
+        buildConfigField("String", "BRAND_NAME", "\"${marcaNombre.replace("\\", "").replace("\"", "")}\"")
+        buildConfigField("boolean", "BRAND_CUSTOM", "${negocio != null}")
+        buildConfigField("long", "BRAND_COLOR", marcaColor)
+    }
+
+    // el ícono, el logo y el banner del negocio tapan los de TK-Music
+    if (negocio != null) {
+        sourceSets.getByName("release").res.srcDir(rootProject.file("negocios/$negocio/res"))
     }
 
     // Una clave fija, para que cada APK nuevo se instale encima del anterior.
@@ -31,7 +62,10 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 aligera y acelera Compose (se nota en los TV); sin renombrar nada, para que el
+            // motor en Rust (JNA) siga encontrando las clases. Reglas en proguard-rules.pro.
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("sonora")
             // Celulares, TV y proyectores son ARM; TK_ABIS=x86_64 arma la versión para el emulador del PC.
             ndk { abiFilters += (System.getenv("TK_ABIS")?.split(",") ?: listOf("arm64-v8a", "armeabi-v7a")) }

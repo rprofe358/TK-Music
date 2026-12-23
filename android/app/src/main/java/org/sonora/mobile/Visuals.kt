@@ -123,7 +123,7 @@ class Spectrum {
     }
 }
 
-/** Lee la música unas 30 veces por segundo mientras el dibujo está a la vista. */
+/** Lee la música unas 30 veces por segundo (20 en el modo liviano) mientras el dibujo está a la vista. */
 @Composable
 fun rememberSpectrum(): Spectrum {
     val spectrum = remember { Spectrum() }
@@ -132,7 +132,7 @@ fun rememberSpectrum(): Spectrum {
             while (true) {
                 val raw = withContext(Dispatchers.Default) { runCatching { Store.engine.spectrum() }.getOrDefault(emptyList()) }
                 spectrum.feed(raw.toFloatArray(), SystemClock.uptimeMillis())
-                delay(33)
+                delay(Lite.frameMs)
             }
         } finally {
             runCatching { Store.engine.spectrumStop() }

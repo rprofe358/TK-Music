@@ -105,6 +105,11 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.foundation.layout.height
+import android.os.Build
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 
 /** La navegación de la pestaña actual, para abrir álbumes, playlists y artistas. */
 val LocalNav = staticCompositionLocalOf<NavHostController> { error("sin navegación") }
@@ -114,6 +119,49 @@ val LocalTv = staticCompositionLocalOf { false }
 
 /** La pantalla es ancha (TV, tablet): menú lateral y reproductor a dos columnas. */
 val LocalWide = staticCompositionLocalOf { false }
+
+/**
+ * Modo liviano, encendido en TV: sus procesadores y gráficos son flojos, así que no hay
+ * desenfoques en vivo y lo que se mueve con la música se repinta menos veces por segundo.
+ */
+object Lite {
+    var on = false
+
+    /** Cada cuánto se lee la música y se repintan los visuales, en milisegundos. */
+    val frameMs: Long get() = if (on) 50L else 33L
+
+    /** Si se puede desenfocar en vivo: Android 12 en adelante y fuera del modo liviano. */
+    val blur: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !on
+}
+
+/** Cuánto más chico se dibuja todo en TV, para que la pantalla respire y nada quede pegado al borde. */
+private const val TV_SCALE = 0.85f
+
+/**
+ * En TV, todo un poco más chico ([TV_SCALE]). Parte de la densidad real de la pantalla, así que
+ * se puede volver a poner dentro de una ventana aparte (el reproductor) sin achicar dos veces.
+ */
+@Composable
+fun TvScale(tv: Boolean, content: @Composable () -> Unit) {
+    val metrics = LocalContext.current.resources.displayMetrics
+    val font = LocalDensity.current.fontScale
+    val density = if (tv) Density(metrics.density * TV_SCALE, font) else LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides density, content = content)
+}
+
+/**
+ * La marca de esta copia: TK-Music, o la de un negocio, armada con `TK_NEGOCIO=<carpeta>` desde
+ * `android/negocios/<carpeta>` (nombre, ícono, logo y color fijos; ver android/negocios/LEEME.md).
+ */
+object Brand {
+    val name: String = BuildConfig.BRAND_NAME
+
+    /** Es la copia de un negocio: sin actualizaciones de TK-Music y con su logo y su color. */
+    val custom: Boolean = BuildConfig.BRAND_CUSTOM
+
+    /** El color del negocio, que reemplaza al tema elegido; `null` en TK-Music. */
+    val color: Color? = BuildConfig.BRAND_COLOR.takeIf { custom && it != 0L }?.let { Color(it) }
+}
 
 /**
  * Un recuadro bien visible alrededor de lo que tiene el foco, para moverse con las flechas del

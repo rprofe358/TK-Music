@@ -343,7 +343,7 @@ private fun Cinematic(result: LyricsResult, active: Int, scale: Float) {
                 fontWeight = FontWeight.Medium,
                 textAlign = textAlign(),
                 modifier = Modifier.then(
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur > 0.3.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
+                    if (Lite.blur && blur > 0.3.dp) Modifier.blur(blur, BlurredEdgeTreatment.Unbounded) else Modifier,
                 ),
             )
         }
@@ -566,7 +566,7 @@ private fun Bubble(line: LyricLine, words: List<LyricWord>, out: Boolean, age: I
                     rotationZ = side * (1f - a) * 7f
                     transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (out) 1f else 0f, 1f)
                 }
-                .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur > 0.2f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+                .then(if (Lite.blur && blur > 0.2f) Modifier.blur(blur.dp, BlurredEdgeTreatment.Unbounded) else Modifier)
                 .clip(shape)
                 .background(if (out) SentBlue else Color(0xFF2A2830)),
         ) {

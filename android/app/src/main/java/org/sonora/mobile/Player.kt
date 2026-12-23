@@ -28,6 +28,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.Canvas
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.MutableState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.unit.toSize
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.platform.LocalConfiguration
 import kotlinx.coroutines.delay
@@ -268,8 +278,11 @@ fun PlayerScreen(onClose: () -> Unit) {
     // pantalla completa, como en el escritorio
     var stage by rememberSaveable { mutableStateOf(false) }
     val play = remember { FocusRequester() }
+    // dónde está la portada en pantalla, para que el visual de detrás la siga
+    val spot = remember { mutableStateOf<Rect?>(null) }
 
     Shell(wide, onClose) {
+      TvScale(LocalTv.current) {
         val tint = rememberTint(Store.state?.track?.cover)
         if (!wide) StatusBarIcons(dark = tint.light)
         val content by animateColorAsState(if (tint.light) ink else Color.White, tween(600), label = "content")
@@ -293,7 +306,7 @@ fun PlayerScreen(onClose: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 Backdrop(track.cover, tint)
                 if (Store.visualBehind && !stage) {
-                    BehindVisual(tint.colors.getOrNull(0) ?: content, tint.colors.getOrNull(1) ?: tint.colors.getOrNull(0) ?: content)
+                    BehindVisual(tint.colors.getOrNull(0) ?: content, tint.colors.getOrNull(1) ?: tint.colors.getOrNull(0) ?: content, spot.value)
                 }
                 if (stage) {
                     Stage(
@@ -304,22 +317,32 @@ fun PlayerScreen(onClose: () -> Unit) {
                         play = play,
                     ) { stage = false }
                 } else if (twoColumns) {
+                    // en TV, márgenes amplios: el televisor recorta los bordes y así todo respira
                     Row(
                         Modifier.fillMaxSize().safeDrawingPadding().padding(
-                            horizontal = if (wide) 32.dp else 20.dp,
-                            vertical = if (wide) 16.dp else 8.dp,
+                            horizontal = if (tv) 56.dp else if (wide) 32.dp else 20.dp,
+                            vertical = if (tv) 36.dp else if (wide) 16.dp else 8.dp,
                         ),
-                        horizontalArrangement = Arrangement.spacedBy(if (wide) 40.dp else 24.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (tv) 56.dp else if (wide) 40.dp else 24.dp),
                     ) {
                         BoxWithConstraints(Modifier.weight(0.42f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                             // lo que dejan el título, la barra y los botones, para que todo quepa sin cortarse
-                            val cover = minOf(maxWidth * 0.8f, maxHeight * 0.48f, maxHeight - 290.dp).coerceAtLeast(90.dp)
+                            val cover = if (wide) {
+                                minOf(maxWidth * 0.62f, maxHeight * 0.4f, maxHeight - 300.dp)
+                            } else {
+                                minOf(maxWidth * 0.8f, maxHeight * 0.48f, maxHeight - 290.dp)
+                            }.coerceAtLeast(90.dp)
                             Column(
-                                Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                                Modifier
+                                    .widthIn(max = if (wide) 460.dp else Dp.Unspecified)
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(vertical = 12.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Cover(state.coverLarge ?: track.cover, cover, under = track.cover)
+                                SpotCover(spot, behindRound()) { round ->
+                                    Cover(state.coverLarge ?: track.cover, cover, round = round, under = track.cover)
+                                }
                                 Info(track, slug, centered = true)
                                 Visualizer(Modifier.fillMaxWidth().height(32.dp))
                                 Seek(state)
@@ -360,7 +383,9 @@ fun PlayerScreen(onClose: () -> Unit) {
                         }
                         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                             when (val shown = panel) {
-                                null -> Cover(state.coverLarge ?: track.cover, minOf(maxWidth, maxHeight) - 8.dp, under = track.cover)
+                                null -> SpotCover(spot, behindRound()) { round ->
+                                    Cover(state.coverLarge ?: track.cover, minOf(maxWidth, maxHeight) - 8.dp, round = round, under = track.cover)
+                                }
                                 else -> PanelContent(shown, slug, big = false, onAdd = { adding = true })
                             }
                         }
@@ -378,6 +403,7 @@ fun PlayerScreen(onClose: () -> Unit) {
             if (adding) AddSongs(slug) { adding = false }
           }
         }
+      }
     }
 }
 
@@ -568,7 +594,7 @@ internal fun StageWave(color: Color, depth: Color, modifier: Modifier) {
                     // los agudos suenan más bajo: se les da más fuerza para que se vean
                     back = ease(back, section(bands, 0.35f, 1f, gain = 1.8f), 0.15f)
                 }
-                delay(33)
+                delay(Lite.frameMs)
             }
         } finally {
             Store.engine.spectrumStop()
@@ -577,8 +603,8 @@ internal fun StageWave(color: Color, depth: Color, modifier: Modifier) {
     val light = lerp(color, Color.White, 0.35f)
     val far = lerp(depth, Color.White, 0.2f)
     Box(modifier) {
-        // el brillo: las mismas ondas, desenfocadas (Android 12 en adelante)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // el brillo: las mismas ondas, desenfocadas (Android 12 en adelante, fuera del modo liviano)
+        if (Lite.blur) {
             Canvas(Modifier.fillMaxSize().blur(24.dp, BlurredEdgeTreatment.Unbounded)) {
                 hills(back, size, base = 0.12f, reach = 0.85f)?.let {
                     drawPath(it, Brush.verticalGradient(listOf(far.copy(alpha = 0.4f), depth.copy(alpha = 0.05f))))
@@ -685,21 +711,29 @@ private fun Backdrop(cover: String?, tint: Tint) {
     val top by animateColorAsState(tint.top, tween(700), label = "top")
     val bottom by animateColorAsState(tint.bottom, tween(700), label = "bottom")
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(top, bottom)))) {
-        if (cover != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val request = remember(cover) { ImageRequest.Builder(context).data(fixUrl(cover)).size(256).build() }
-            AsyncImage(
-                model = request,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        // agrandada, para que el borde del desenfoque quede fuera de la pantalla
-                        scaleX = 1.35f
-                        scaleY = 1.35f
-                    }
-                    .blur(90.dp, BlurredEdgeTreatment.Rectangle),
-            )
+        if (cover != null && (Lite.on || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)) {
+            if (Lite.on) {
+                // en TV la portada se desenfoca una sola vez, chiquita, y se estira: desenfocarla en
+                // vivo, en cada cuadro, es lo que más trababa la imagen
+                rememberSoftCover(cover)?.let { soft ->
+                    Image(soft, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                }
+            } else {
+                val request = remember(cover) { ImageRequest.Builder(context).data(fixUrl(cover)).size(256).build() }
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            // agrandada, para que el borde del desenfoque quede fuera de la pantalla
+                            scaleX = 1.35f
+                            scaleY = 1.35f
+                        }
+                        .blur(90.dp, BlurredEdgeTreatment.Rectangle),
+                )
+            }
             val veil = if (tint.light) Color.White else Color.Black
             Box(
                 Modifier.fillMaxSize().background(
@@ -862,7 +896,7 @@ private fun Visualizer(modifier: Modifier) {
         try {
             while (true) {
                 bands = withContext(Dispatchers.Default) { Store.engine.spectrum() }.toFloatArray()
-                delay(33)
+                delay(Lite.frameMs)
             }
         } finally {
             Store.engine.spectrumStop()
@@ -1211,7 +1245,7 @@ private fun LyricLine(
     )
     val size = (if (big) 38f else 28f) * Store.lyricSize
     val start = Store.lyricStart
-    val blurred = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && blur > 0.2.dp
+    val blurred = Lite.blur && blur > 0.2.dp
     val glow = LocalContentColor.current
     // Karaoke: en la línea que suena, las palabras ya cantadas se encienden y las demás esperan.
     val shown = if (current && words.isNotEmpty()) {
@@ -1475,12 +1509,14 @@ private fun AddSongs(slug: String, onClose: () -> Unit) {
 @Composable
 private fun Ambient(colors: List<Color>) {
     val motion = rememberInfiniteTransition(label = "ambient")
-    val phase: Float by motion.animateFloat(
+    val moving: Float by motion.animateFloat(
         initialValue = 0f,
         targetValue = 6.2831855f,
         animationSpec = infiniteRepeatable(tween<Float>(durationMillis = 24_000, easing = LinearEasing)),
         label = "ambient-phase",
     )
+    // en el modo liviano las manchas se quedan quietas: moverlas repinta toda la pantalla
+    val phase = if (Lite.on) 1f else moving
     Canvas(Modifier.fillMaxSize()) {
         val reach: Float = maxOf(size.width, size.height)
         colors.forEachIndexed { index, color ->
@@ -1505,22 +1541,103 @@ private fun Ambient(colors: List<Color>) {
 
 /** El visual elegido, tenue, detrás del reproductor (Ajustes → Visual detrás del reproductor). */
 @Composable
-private fun BehindVisual(glow: Color, depth: Color) {
+private fun BehindVisual(glow: Color, depth: Color, spot: Rect?) {
     val spectrum = rememberSpectrum()
     val style = Store.visualStyle
-    BoxWithConstraints(Modifier.fillMaxSize().graphicsLayer { alpha = 0.4f }) {
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    val density = LocalDensity.current
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { origin = it.positionInRoot() }
+            .graphicsLayer { alpha = 0.4f },
+    ) {
         if (style == VisualStyle.ONDAS) {
             StageWave(glow, depth, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(maxHeight * 0.3f))
         } else {
+            // alrededor de la portada, donde esté; sin portada a la vista, al centro
+            val focus = spot?.let { with(density) { (it.center.x - origin.x).toDp() to (it.center.y - origin.y).toDp() } }
+            val cover = spot?.let { with(density) { it.width.toDp() } }
             StageVisual(
                 style,
                 glow,
                 depth,
                 spectrum,
-                focus = maxWidth / 2 to maxHeight * 0.4f,
-                cover = minOf(maxWidth, maxHeight) * 0.6f,
+                focus = focus ?: (maxWidth / 2 to maxHeight * 0.4f),
+                cover = cover ?: (minOf(maxWidth, maxHeight) * 0.6f),
                 modifier = Modifier.fillMaxSize(),
             )
+        }
+    }
+}
+
+/** Con el Anillo o el Vinilo detrás, la portada del reproductor va redonda, como en pantalla completa. */
+private fun behindRound(): Boolean = Store.visualBehind && Store.visualStyle.roundCover
+
+/**
+ * La portada del reproductor, avisando en `spot` dónde quedó (en coordenadas de la ventana) para
+ * que el visual de detrás la siga; al dejar de verse, lo borra.
+ */
+@Composable
+private fun SpotCover(spot: MutableState<Rect?>, round: Boolean, content: @Composable (Boolean) -> Unit) {
+    DisposableEffect(Unit) { onDispose { spot.value = null } }
+    Box(Modifier.onGloballyPositioned { spot.value = Rect(it.positionInRoot(), it.size.toSize()) }) { content(round) }
+}
+
+/**
+ * La portada desenfocada para el fondo del modo liviano: se baja chiquita, se desenfoca una vez
+ * (unos pasos de promedio en caja) y al estirarla queda suave. `null` mientras carga.
+ */
+@Composable
+private fun rememberSoftCover(cover: String): ImageBitmap? {
+    val context = LocalContext.current
+    // la anterior se queda mientras se prepara la nueva, para que el fondo no parpadee
+    var soft by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(cover) {
+        val request = ImageRequest.Builder(context).data(fixUrl(cover)).size(SOFT_SIDE * 2).allowHardware(false).build()
+        val image = SingletonImageLoader.get(context).execute(request).image ?: return@LaunchedEffect
+        soft = withContext(Dispatchers.Default) { soften(image.toBitmap()) }
+    }
+    return soft
+}
+
+/** De qué lado (en píxeles) es la portada que se desenfoca para el fondo del modo liviano. */
+private const val SOFT_SIDE = 40
+
+/** Achica la imagen a [SOFT_SIDE] y la desenfoca con tres pasadas de promedio en caja. */
+private fun soften(source: android.graphics.Bitmap): ImageBitmap {
+    val side = SOFT_SIDE
+    val small = android.graphics.Bitmap.createScaledBitmap(source, side, side, true)
+    val pixels = IntArray(side * side)
+    small.getPixels(pixels, 0, side, 0, 0, side, side)
+    repeat(3) {
+        boxPass(pixels, side, across = true)
+        boxPass(pixels, side, across = false)
+    }
+    return android.graphics.Bitmap.createBitmap(pixels, side, side, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+/** Una pasada de promedio en caja (radio 3) por filas (`across`) o por columnas. */
+private fun boxPass(pixels: IntArray, side: Int, across: Boolean) {
+    val radius = 3
+    val line = IntArray(side)
+    for (row in 0 until side) {
+        for (i in 0 until side) {
+            var red = 0
+            var green = 0
+            var blue = 0
+            for (k in -radius..radius) {
+                val j = (i + k).coerceIn(0, side - 1)
+                val color = if (across) pixels[row * side + j] else pixels[j * side + row]
+                red += (color shr 16) and 0xFF
+                green += (color shr 8) and 0xFF
+                blue += color and 0xFF
+            }
+            val count = radius * 2 + 1
+            line[i] = (0xFF shl 24) or ((red / count) shl 16) or ((green / count) shl 8) or (blue / count)
+        }
+        for (i in 0 until side) {
+            if (across) pixels[row * side + i] = line[i] else pixels[i * side + row] = line[i]
         }
     }
 }

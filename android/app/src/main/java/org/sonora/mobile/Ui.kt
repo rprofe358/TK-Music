@@ -4,6 +4,7 @@ package org.sonora.mobile
 
 import android.net.Uri
 import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -132,7 +133,7 @@ fun SonoraRoot() {
     val route = entry?.destination?.route
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val tv = remember { isTv(context) }
+    val tv = remember { isTv(context).also { Lite.on = it } }
     val wide = tv || (configuration.screenWidthDp >= 840 && configuration.screenHeightDp >= 480)
     // al abrir, mira si hay una versión nueva de TK-Music en el repo
     LaunchedEffect(Unit) { Updater.check(context) }
@@ -178,15 +179,21 @@ fun SonoraRoot() {
     }
 
     CompositionLocalProvider(LocalNav provides nav, LocalTv provides tv, LocalWide provides wide) {
+     TvScale(tv) {
       Box(Modifier.fillMaxSize()) {
         if (wide) {
             // Al abrir con el control remoto, el foco empieza en el menú.
             val first = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (tv) runCatching { first.requestFocus() } }
             Surface(Modifier.fillMaxSize()) {
-                Row(Modifier.fillMaxSize().safeDrawingPadding()) {
+                // en TV, un margen para que nada quede pegado al borde (muchos televisores lo recortan)
+                Row(Modifier.fillMaxSize().safeDrawingPadding().then(if (tv) Modifier.padding(horizontal = 28.dp, vertical = 16.dp) else Modifier)) {
                     NavigationRail(header = {
-                        Icon(painterResource(R.drawable.ic_notification), "TK-Music", Modifier.padding(vertical = 12.dp).size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                        if (Brand.custom) {
+                            Image(painterResource(R.drawable.marca), Brand.name, Modifier.padding(vertical = 12.dp).size(56.dp))
+                        } else {
+                            Icon(painterResource(R.drawable.ic_notification), Brand.name, Modifier.padding(vertical = 12.dp).size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                        }
                     }) {
                         Spacer(Modifier.weight(1f))
                         tabs.forEachIndexed { index, tab ->
@@ -247,11 +254,12 @@ fun SonoraRoot() {
             )
         }
       }
+     }
     }
 }
 
 /** Android TV, Google TV o un proyector con su interfaz de televisor. */
-private fun isTv(context: Context): Boolean {
+fun isTv(context: Context): Boolean {
     val modes = context.getSystemService(Context.UI_MODE_SERVICE) as UiModeManager
     return modes.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
         context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) ||
