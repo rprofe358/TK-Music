@@ -653,7 +653,7 @@ private val sections = listOf("Playlists", "Canciones", "Álbumes", "Artistas")
 private fun PhoneMusicOffer() {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) Store.openLocal()
-        else Store.problem = "Sin el permiso de música, TK-Music no puede ver las canciones del teléfono."
+        else Store.problem = "Sin el permiso de música, ${Brand.name} no puede ver las canciones del teléfono."
     }
     ListItem(
         headlineContent = { Text("Música descargada") },
@@ -1211,7 +1211,7 @@ private fun OfflineHome() {
             item {
                 ListItem(
                     headlineContent = { Text("Tus canciones sin conexión") },
-                    supportingContent = { Text("Lo que guardaste en TK-Music, con buscador") },
+                    supportingContent = { Text("Lo que guardaste en ${Brand.name}, con buscador") },
                     leadingContent = { Icon(Icons.Filled.Download, null) },
                     modifier = Modifier.focusRing().clickable { nav.navigate("downloads") },
                 )

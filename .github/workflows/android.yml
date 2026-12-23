@@ -7,13 +7,18 @@ on:
     branches: [main]
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      negocio:
+        description: "Copia para un negocio: su carpeta en android/negocios (vacío = TK-Music)"
+        required: false
+        default: ""
 
 # Para subir el APK a la versión publicada (Releases) cuando se empuja una etiqueta v*.
 permissions:
   contents: write
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ inputs.negocio }}
   cancel-in-progress: true
 
 jobs:
@@ -108,7 +113,25 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: APK del negocio
+        if: inputs.negocio != ''
+        working-directory: android
+        env:
+          TK_NEGOCIO: ${{ inputs.negocio }}
+        run: |
+          gradle assembleRelease --no-daemon 2>&1 | tee ../gradle.log || { grep -E "^e: " ../gradle.log; exit 1; }
+          if grep -q "BUILD FAILED" ../gradle.log; then grep -E "^e: " ../gradle.log; exit 1; fi
+          cp app/build/outputs/apk/release/app-release.apk "../$TK_NEGOCIO.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: inputs.negocio != ''
+        with:
+          name: ${{ inputs.negocio }}-apk
+          path: ${{ inputs.negocio }}.apk
+          retention-days: 90
+
       - name: APK
+        if: inputs.negocio == ''
         working-directory: android
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then export TK_VERSION="${GITHUB_REF_NAME#v}"; fi
@@ -121,9 +144,11 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk ../TK-Music-emulador.apk
 
       - name: Empaquetar APK
+        if: inputs.negocio == ''
         run: ls -lh TK-Music.apk TK-Music-emulador.apk
 
       - uses: actions/upload-artifact@v4
+        if: inputs.negocio == ''
         with:
           name: TK-Music-apk
           path: |

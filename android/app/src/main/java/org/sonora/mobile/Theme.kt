@@ -71,7 +71,8 @@ fun SonoraTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun scheme(palette: Palette, dark: Boolean, cover: Color? = null): ColorScheme {
-    val seed = cover ?: palette.seed
+    // la copia de un negocio va siempre con su color
+    val seed = Brand.color ?: cover ?: palette.seed
     if (seed == null) {
         val context = LocalContext.current
         return when {

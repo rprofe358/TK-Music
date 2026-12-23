@@ -63,6 +63,8 @@ object Updater {
 
     /** Busca una versión nueva. Al abrir la app (`manual = false`) respeta el «ahora no». */
     fun check(context: Context, manual: Boolean = false) {
+        // la copia de un negocio es otra app: el APK de TK-Music no le sirve
+        if (Brand.custom) return
         val app = context.applicationContext
         Store.scope.launch {
             val release = withContext(Dispatchers.IO) { runCatching { latest() }.getOrNull() }

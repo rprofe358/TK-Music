@@ -3,7 +3,9 @@ package org.sonora.mobile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,7 +44,7 @@ fun Splash() {
     LaunchedEffect(progress) { if (progress >= 1f) showing = false }
     // por si la animación no carga: nunca tapa la app más de unos segundos
     LaunchedEffect(Unit) {
-        delay(4_000)
+        delay(if (Brand.custom) 1_600 else 4_000)
         showing = false
     }
     val ink = MaterialTheme.colorScheme.onBackground.toArgb()
@@ -59,13 +61,18 @@ fun Splash() {
                 .pointerInput(Unit) { detectTapGestures { showing = false } },
             contentAlignment = Alignment.Center,
         ) {
-            LottieAnimation(
-                composition = composition,
-                progress = { progress },
-                dynamicProperties = dynamics,
-                enableMergePaths = true,
-                modifier = Modifier.size(280.dp),
-            )
+            // la copia de un negocio abre con su logo
+            if (Brand.custom) {
+                Image(painterResource(R.drawable.marca), Brand.name, Modifier.size(240.dp))
+            } else {
+                LottieAnimation(
+                    composition = composition,
+                    progress = { progress },
+                    dynamicProperties = dynamics,
+                    enableMergePaths = true,
+                    modifier = Modifier.size(280.dp),
+                )
+            }
         }
     }
 }

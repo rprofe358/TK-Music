@@ -63,7 +63,7 @@ object Discord {
                 runCatching {
                     val body = JSONObject()
                         .put("content", "https://music.youtube.com/watch?v=${track.id}")
-                        .put("username", "TK-Music · ${Store.userName.ifBlank { "teléfono" }}")
+                        .put("username", "${Brand.name} · ${Store.userName.ifBlank { "teléfono" }}")
                         .toString()
                     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                         requestMethod = "POST"

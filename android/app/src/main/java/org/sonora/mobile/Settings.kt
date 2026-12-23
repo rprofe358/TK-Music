@@ -172,11 +172,14 @@ private fun Credits() {
     val context = LocalContext.current
     fun open(url: String) = runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     ListItem(
-        headlineContent = { Text("TK-Music ${BuildConfig.VERSION_NAME}") },
-        supportingContent = { Text("Powered by Sonora · creado por Pavel Olizko") },
+        headlineContent = { Text("${Brand.name} ${BuildConfig.VERSION_NAME}") },
+        supportingContent = {
+            Text(if (Brand.custom) "Hecha con TK-Music · Powered by Sonora, de Pavel Olizko" else "Powered by Sonora · creado por Pavel Olizko")
+        },
         modifier = Modifier.focusRing().clickable { open("https://github.com/sonorahq/sonora") },
     )
-    ListItem(
+    // la copia de un negocio no se actualiza sola desde TK-Music
+    if (!Brand.custom) ListItem(
         headlineContent = { Text("Buscar actualizaciones") },
         supportingContent = {
             Text(
@@ -191,7 +194,7 @@ private fun Credits() {
         modifier = Modifier.focusRing().clickable { Updater.check(context, manual = true) },
     )
     ListItem(
-        headlineContent = { Text("Código y descargas") },
+        headlineContent = { Text(if (Brand.custom) "Código fuente" else "Código y descargas") },
         supportingContent = { Text("github.com/rprofe358/TK-Music · Licencia GPL-3.0") },
         modifier = Modifier.focusRing().clickable { open("https://github.com/rprofe358/TK-Music") },
     )
@@ -212,6 +215,8 @@ private fun LookSection() {
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
+        // la copia de un negocio lleva su color fijo: no se elige tema
+        if (!Brand.custom) {
         Text("Tema de color", style = MaterialTheme.typography.labelLarge)
         androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             items(Palette.entries) { palette ->
@@ -260,6 +265,7 @@ private fun LookSection() {
                 }
             }
         }
+        }
         Text("Apariencia", style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Mode.entries.forEach { mode ->
@@ -270,11 +276,13 @@ private fun LookSection() {
                 )
             }
         }
-        LookSwitch(
-            "Colores de la portada",
-            "Toda la app toma el color de la portada de lo que suena.",
-            Store.adaptive,
-        ) { Store.changeAdaptive(it) }
+        if (!Brand.custom) {
+            LookSwitch(
+                "Colores de la portada",
+                "Toda la app toma el color de la portada de lo que suena.",
+                Store.adaptive,
+            ) { Store.changeAdaptive(it) }
+        }
         LookSwitch(
             "Fondo ambiental",
             "En el reproductor, los colores de la portada se mueven despacio en el fondo.",
@@ -355,7 +363,7 @@ private fun LyricsLook() {
     LookSwitch(
         "Dock flotante",
         "Una barra chica encima de las otras apps con la frase que suena; tócala para ver los controles. " +
-            "Se puede arrastrar y no se ve con TK-Music abierta ni en pausa." +
+            "Se puede arrastrar y no se ve con ${Brand.name} abierta ni en pausa." +
             if (Store.dockEnabled && !Dock.allowed(context)) " Falta darle el permiso «Mostrar sobre otras apps»." else "",
         Store.dockEnabled,
     ) {
@@ -369,7 +377,7 @@ private fun LyricsLook() {
 private fun LocalSection(provider: ProviderInfo) {
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) Store.openLocal()
-        else Store.problem = "Sin el permiso de música, TK-Music no puede ver las canciones del teléfono."
+        else Store.problem = "Sin el permiso de música, ${Brand.name} no puede ver las canciones del teléfono."
     }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         val path = uri?.let { folderPath(it) }
@@ -403,8 +411,8 @@ private fun LocalSection(provider: ProviderInfo) {
                 )
                 if (found != null && found.second > found.first) {
                     Text(
-                        "Android ve ${found.second} audios en el teléfono. Si faltan canciones, revisa que TK-Music " +
-                            "tenga el permiso «Música y audio» (Ajustes del teléfono › Apps › TK-Music › Permisos) " +
+                        "Android ve ${found.second} audios en el teléfono. Si faltan canciones, revisa que ${Brand.name} " +
+                            "tenga el permiso «Música y audio» (Ajustes del teléfono › Apps › ${Brand.name} › Permisos) " +
                             "y que la carpeta no esté en «Carpetas quitadas».",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

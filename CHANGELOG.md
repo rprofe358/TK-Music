@@ -12,6 +12,15 @@ cambios de Sonora están en [CHANGELOG-SONORA.md](CHANGELOG-SONORA.md).
 
 ## [Sin publicar]
 
+### Nuevo
+
+- Copias de TK-Music para negocios: cada una con el nombre, el ícono, el logo y el color del negocio fijos, instalable junto a TK-Music.
+
+### Cambios
+
+- Android TV: todo se ve un poco más chico y con más margen en los bordes, y la app va más fluida (sin desenfoques en vivo y con los visuales más livianos).
+- Los visuales detrás del reproductor (Anillo, Vinilo, Pulso, Electricidad…) rodean la portada donde esté, en vez de quedarse en el centro de la pantalla; con el Anillo o el Vinilo detrás, la portada va redonda.
+
 ### Arreglos
 
 - Android: con llamadas normales, llamadas y videollamadas de WhatsApp, audios y notas de voz, la música se pausa y vuelve a sonar sola al terminar (antes, tras una llamada normal se quedaba en pausa). Durante una llamada, los botones del carro o de los audífonos ya no tocan la música, para no estorbar al contestar o colgar.
