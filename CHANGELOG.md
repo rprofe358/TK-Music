@@ -19,6 +19,7 @@ cambios de Sonora están en [CHANGELOG-SONORA.md](CHANGELOG-SONORA.md).
 ### Cambios
 
 - Android TV: todo se ve un poco más chico y con más margen en los bordes, y la app va más fluida (sin desenfoques en vivo y con los visuales más livianos).
+- La letra queda centrada: en Palabra por palabra las palabras que faltan se ven tenues en su sitio, y las frases ya no se corren a un lado al cambiar.
 - Los visuales detrás del reproductor (Anillo, Vinilo, Pulso, Electricidad…) rodean la portada donde esté, en vez de quedarse en el centro de la pantalla; con el Anillo o el Vinilo detrás, la portada va redonda.
 
 ### Arreglos

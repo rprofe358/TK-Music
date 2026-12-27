@@ -195,6 +195,12 @@ private fun highlight(): Color {
 private fun textAlign() = if (Store.lyricStart) TextAlign.Start else TextAlign.Center
 private fun horizontal() = if (Store.lyricStart) Alignment.Start else Alignment.CenterHorizontally
 
+/**
+ * Dónde se para cada línea mientras una entra y otra sale: sin esto las animaciones la arriman a
+ * la izquierda y la letra se ve corrida hasta que termina el cambio.
+ */
+private fun lineAlignment() = if (Store.lyricStart) Alignment.CenterStart else Alignment.Center
+
 /** Las líneas que se repiten en la canción: casi siempre el coro. */
 private fun chorusOf(result: LyricsResult): List<Boolean> {
     val counts = result.lines.groupingBy { it.text.trim().lowercase() }.eachCount()
@@ -290,6 +296,7 @@ private fun Karaoke(result: LyricsResult, position: Long, active: Int, scale: Fl
                 (fadeIn(tween(300)) + slideInVertically(tween(400)) { it / 3 }) togetherWith
                     (fadeOut(tween(200)) + slideOutVertically(tween(300)) { -it / 3 })
             },
+            contentAlignment = lineAlignment(),
             label = "karaoke",
         ) { index ->
             val line = result.lines[index]
@@ -329,6 +336,7 @@ private fun Cinematic(result: LyricsResult, active: Int, scale: Float) {
                 (fadeIn(tween(900)) + slideInVertically(tween(900, easing = FastOutSlowInEasing)) { it / 4 }) togetherWith
                     (fadeOut(tween(600)) + slideOutVertically(tween(700)) { -it / 4 })
             },
+            contentAlignment = lineAlignment(),
             label = "cinematic",
         ) { index ->
             val appear = remember { Animatable(0f) }
@@ -352,7 +360,10 @@ private fun Cinematic(result: LyricsResult, active: Int, scale: Float) {
 
 // ── Palabra por palabra ─────────────────────────────────────────────────────────────────────
 
-/** Las palabras saltan a la pantalla una por una, con un rebote, justo cuando se cantan. */
+/**
+ * Las palabras saltan una por una, con un rebote, justo cuando se cantan. Las que faltan se ven
+ * tenues en su sitio, para que la frase quede centrada desde el principio.
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WordByWord(result: LyricsResult, position: Long, active: Int, scale: Float) {
@@ -366,6 +377,7 @@ private fun WordByWord(result: LyricsResult, position: Long, active: Int, scale:
         AnimatedContent(
             targetState = active,
             transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(250)) },
+            contentAlignment = lineAlignment(),
             label = "words",
         ) { index ->
             val line = result.lines[index]
@@ -388,6 +400,9 @@ private fun WordByWord(result: LyricsResult, position: Long, active: Int, scale:
     }
 }
 
+/** Qué tanto se ven las palabras de Palabra por palabra que todavía no se cantan. */
+private const val UNSUNG = 0.18f
+
 @Composable
 private fun PopWord(text: String, lit: Boolean, now: Boolean, accent: Color, scale: Float) {
     val shown by animateFloatAsState(
@@ -402,11 +417,12 @@ private fun PopWord(text: String, lit: Boolean, now: Boolean, accent: Color, sca
         fontWeight = FontWeight.ExtraBold,
         color = if (now) accent else LocalContentColor.current,
         modifier = Modifier.graphicsLayer {
-            alpha = shown.coerceIn(0f, 1f)
-            val size = 0.55f + 0.45f * shown
+            // tenue antes de cantarse, en vez de invisible: un hueco vacío corría la frase a un lado
+            alpha = UNSUNG + (1f - UNSUNG) * shown.coerceIn(0f, 1f)
+            val size = 0.8f + 0.2f * shown
             scaleX = size
             scaleY = size
-            translationY = (1f - shown) * 18.dp.toPx()
+            translationY = (1f - shown) * 10.dp.toPx()
         },
     )
 }
@@ -684,6 +700,7 @@ fun StageLine(modifier: Modifier = Modifier, big: Boolean) {
                 (fadeIn(tween(400)) + slideInVertically(tween(450)) { it / 3 }) togetherWith
                     (fadeOut(tween(250)) + slideOutVertically(tween(350)) { -it / 3 })
             },
+            contentAlignment = Alignment.Center,
             label = "stage-line",
         ) { index ->
             val line = result.lines.getOrNull(index)
