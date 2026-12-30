@@ -12,6 +12,12 @@ cambios de Sonora están en [CHANGELOG-SONORA.md](CHANGELOG-SONORA.md).
 
 ## [Sin publicar]
 
+### Arreglos
+
+- El título y el artista del reproductor quedan centrados justo debajo de la portada.
+
+## [1.0.29] - 2026-12-29
+
 ### Nuevo
 
 - Copias de TK-Music para negocios: cada una con el nombre, el ícono, el logo y el color del negocio fijos, instalable junto a TK-Music.

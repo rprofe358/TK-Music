@@ -770,6 +770,8 @@ fun CoverAccent() {
 @Composable
 private fun Info(track: TrackItem, slug: String, centered: Boolean) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        // centrado, un hueco del ancho del corazón a la izquierda: así el título queda justo bajo la portada
+        if (centered) Spacer(Modifier.size(48.dp))
         Column(Modifier.weight(1f), horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start) {
             Text(
                 track.title,
@@ -784,6 +786,7 @@ private fun Info(track: TrackItem, slug: String, centered: Boolean) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                textAlign = if (centered) TextAlign.Center else TextAlign.Start,
             )
         }
         // el motor avisa con un estado nuevo cuando termina de cargar las guardadas
@@ -791,7 +794,7 @@ private fun Info(track: TrackItem, slug: String, centered: Boolean) {
         var mine by remember(track.id) { mutableStateOf<Boolean?>(null) }
         val known = remember(track.id, slug, tick) { Store.engine.trackSaved(slug, track.id) }
         val saved = mine ?: known
-        IconButton(onClick = {
+        IconButton(modifier = Modifier.size(48.dp), onClick = {
             mine = !saved
             Store.save(SavedKind.TRACK, track.id, slug, saved = !saved, quiet = true)
         }) {
